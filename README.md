@@ -1,46 +1,58 @@
 # node-red-tab-manager
 
-A powerful and intuitive vertical tab manager for Node-RED, built into the sidebar panel. It offers a clean overview of your workspace flows, allowing you to manage, reorder, and rename your tabs with ease—perfect for large projects with numerous flows.
+A vertical tab and folder manager for the Node-RED sidebar. It provides a clean, hierarchical overview of your workspace flows�allowing you to group, reorder, rename, and pop out your tabs into a separate window for multi-monitor setups.
 
 ---
 
 ## Repository Structure
 
-This repository is split into two separate versions to accommodate different Node-RED architectures:
+This repository is split into two versions to match different Node-RED architectures:
 
 - **`/v4`**: Tailored for the classic `workspaceTabs` layout in **Node-RED v4**.
-- **`/v5`**: Optimized for the modern header-nested architecture in **Node-RED v5** (includes the precise `mouseup.tabmanager` two-way synchronization engine).
+- **`/v5`**: Optimized for **Node-RED v5**, featuring folder grouping, server-side persistence, pop-out window support, and bi-directional synchronization.
 
 ---
 
 ## Features
 
-- ↕️ **Bi-directional Drag & Drop:** Reorder your tabs vertically inside the sidebar. The top tabs in Node-RED will sync instantly, and vice versa!
-- ↔️ **Bi-directional Navigation:** Click on any tab listed in the sidebar and the focus will change to the corresponding tab in Node-RED. Vice versa works also!!
-- ✏️ **Full Two-Way Inline Renaming:** Double-click any flow tab in the sidebar to rename it, or change it via Node-RED properties. Names sync perfectly in both directions.
-- 👁️ **Visual Status Indicators:** Disabled flows are styled with lower opacity, italic text, and a `fa-eye-slash` icon to easily separate active routines from muted ones.
-- 🎨 **Native Theme Integration:** Fully adopts your active Node-RED editor colors and CSS variables for a seamless native look.
-- 💾 **Persistent Deploys:** Reordering activates the native Node-RED `Deploy` button, ensuring your layout is saved securely.
+- ?? **Folder Grouping & Reordering:** Create collapsible folders to organize large projects. Drag and drop flows into or out of folders, double-click folder names to rename them, and drag folder headers to reorder groups.
+- ?? **Server-Side Folder Persistence:** Folder layouts, collapsed states, and tab mappings are stored on the server in `tab-manager-folders.json` inside your Node-RED user directory (`~/.node-red`), keeping your workspace structure identical across all browsers and computers.
+- ?? **Pop-Out Window:** Detach the Tab Manager into a standalone floating window while retaining full drag-and-drop, renaming, navigation, and active Node-RED theme styling.
+- ?? **Bi-Directional Tab Sync:** Reorder tabs vertically in the sidebar or horizontally in Node-RED's top bar�both stay synchronized in real time.
+- ?? **Inline Renaming:** Double-click any flow tab or folder in the sidebar to rename it inline.
+- ??? **Visual Status Indicators:** Disabled flows are styled with reduced opacity, italic text, and a `fa-eye-slash` icon.
+- ?? **Native Theme Integration:** Automatically inherits your active Node-RED editor theme and CSS variables (including dark themes).
+
+---
+
+## How Storage & Multi-Browser Sync Works
+
+- **Flows (`flows.json`):** Tab order and tab names are stored natively in Node-RED's `flows.json` when you click **Deploy**.
+- **Folders (`tab-manager-folders.json`):** Folder definitions and tab-to-folder assignments are saved automatically to `<userDir>/tab-manager-folders.json` via the plugin's admin HTTP endpoints (`/tab-manager/folders`).
+- **Stale Browser Tabs:** Clicking **Deploy** from an outdated browser tab will trigger Node-RED's standard flow conflict check without overwriting `tab-manager-folders.json`. However, making folder edits inside an unrefreshed browser tab will push that tab's local folder state to the server�click the **Refresh** button (`?`) in the Tab Manager toolbar if you switch between open browser sessions.
 
 ---
 
 ## Installation
 
-Install via the Node-RED palette manager, or from the command line:
+### Via Node-RED Palette Manager
+1. Open Node-RED and go to **Menu ? Manage Palette ? Install**.
+2. Search for `@krambriw/node-red-tab-manager-v5` and click **Install**.
+3. Restart Node-RED and hard-refresh your browser (`Ctrl + F5` or `Cmd + Shift + R`).
 
+### Local / Manual Installation
+1. Navigate to your Node-RED user directory (usually `~/.node-red`):
    ```bash
-cd ~/.node-red
-npm install @krambriw/node-red-tab-manager-v5
-
-or
-
-npm install @krambriw/node-red-tab-manager-v4
-
+   cd ~/.node-red
    ```
-Restart your Node-RED instance and force-refresh your browser (`Ctrl + F5` or `Cmd + Shift + R`).
+2. Install the desired version folder locally:
+   ```bash
+   npm install /path/to/node-red-tab-manager/v5
+   ```
+3. Restart Node-RED and hard-refresh your browser (`Ctrl + F5` or `Cmd + Shift + R`).
 
 ---
 
 ## License
 
-Licensed under the **MIT License** - feel free to share, modify, and distribute!
+Licensed under the **MIT License** � free to use, modify, and distribute.

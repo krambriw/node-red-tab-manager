@@ -3,8 +3,11 @@
     let tabStack = [];
     let renderTimeout = null;
     let draggedElement = null;
+    let draggedTabId = null;
+    let draggedFolderId = null;
     let externalWindow = null;
     let rootContainer = null;
+    let serverFolderState = { folders: [], mapping: {} };
 
     RED.plugins.registerPlugin("node-red-tab-manager", {
         type: "sidebar",
@@ -12,10 +15,11 @@
             const content = $('<div class="red-ui-sidebar-node-red-tab-manager" style="position:relative; height:100%; display:flex; flex-direction:column; padding:10px; box-sizing:border-box;"></div>');
             
             const toolbar = $('<div style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">' +
-                '<span style="font-weight:bold;">Organize tabs (v5)</span>' +
+                '<span style="font-weight:bold;">Tabs & Folders</span>' +
                 '<div>' +
-                '<button class="red-ui-deploy-button" id="btn-refresh-tabs" style="padding:4px 8px;" title="Refresh list of tabs"><i class="fa fa-refresh"></i></button>' +
-                '<button class="red-ui-deploy-button" id="btn-popout-tabs" style="padding:4px 8px; margin-left: 8px;" title="Detach to own window"><i class="fa fa-external-link"></i></button>' +
+                '<button class="red-ui-deploy-button" id="btn-new-folder" style="padding:4px 8px; margin-right:5px;" title="Create new folder"><i class="fa fa-folder"></i> +</button>' +
+                '<button class="red-ui-deploy-button" id="btn-popout-tabs" style="padding:4px 8px; margin-right:5px;" title="Pop out to separate window"><i class="fa fa-external-link"></i></button>' +
+                '<button class="red-ui-deploy-button" id="btn-refresh-tabs" style="padding:4px 8px;" title="Refresh"><i class="fa fa-refresh"></i></button>' +
                 '</div>' +
                 '</div>');
             
@@ -25,6 +29,60 @@
             content.append(listContainer);
             rootContainer = listContainer;
 
+
+            function fetchServerFolderState(callback) {
+                $.ajax({
+                    url: "tab-manager/folders",
+                    type: "GET",
+                    dataType: "json",
+                    success: function(data) {
+                        serverFolderState = {
+                            folders: Array.isArray(data.folders) ? data.folders : [],
+                            mapping: data.mapping || {}
+                        };
+                        if (typeof callback === "function") callback();
+                    },
+                    error: function(err) {
+                        console.error("Tab Manager: Failed to load server folders", err);
+                        if (typeof callback === "function") callback();
+                    }
+                });
+            }
+
+            function loadFolderState() {
+                const sortedFolders = [...serverFolderState.folders].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+                return {
+                    folders: sortedFolders,
+                    mapping: { ...serverFolderState.mapping }
+                };
+            }
+
+            function saveFolderState(state) {
+                state.folders.forEach((f, idx) => {
+                    f.order = idx;
+                });
+
+                serverFolderState = {
+                    folders: state.folders,
+                    mapping: state.mapping
+                };
+
+                // Activate the red Deploy button whenever folder state changes
+                if (typeof RED.nodes.dirty === "function") {
+                    RED.nodes.dirty(true);
+                }
+
+                $.ajax({
+                    url: "tab-manager/folders",
+                    type: "POST",
+                    contentType: "application/json",
+                    data: JSON.stringify(serverFolderState),
+                    error: function(err) {
+                        console.error("Tab Manager: Failed to save server folders", err);
+                    }
+                });
+            }
+
             function refreshTabListFromNodeRed() {
                 if (typeof RED.nodes.workspaceOrder === "function") {
                     tabStack = RED.nodes.workspaceOrder() || [];
@@ -32,6 +90,7 @@
                     tabStack = RED.nodes.createCompleteNodeSet().filter(n => n.type === 'tab').map(n => n.id) || [];
                 }
             }
+
 
             function updateActiveTabHighlight() {
                 let activeTabId = null;
@@ -69,10 +128,11 @@
                         RED.view.selectWorkspace(tabId);
                     }
                 } catch (e) {
-                    console.error("Navigeringsfel:", e);
+                    console.error("Navigation error:", e);
                 }
                 updateActiveTabHighlight();
             }
+
             function applyNewOrderToNodeRed(newOrder) {
                 if (!RED.nodes || !RED.workspaces) return;
 
@@ -91,11 +151,9 @@
                 if (typeof RED.nodes.dirty === "function") {
                     RED.nodes.dirty(true);
                 }
-
                 if (RED.events && typeof RED.events.emit === "function") {
                     RED.events.emit("workspace-order-changed", newOrder);
                 }
-
                 if (RED.workspaces && typeof RED.workspaces.refresh === "function") {
                     RED.workspaces.refresh();
                 }
@@ -130,98 +188,317 @@
                 }
                 refreshTabListFromNodeRed();
             }
+            function createTabElement(tabId, isIndented) {
+                let workspace = RED.nodes.workspace(tabId) || (typeof RED.nodes.node === "function" && RED.nodes.node(tabId));
+                if (!workspace) return null;
 
+                const label = workspace.label || workspace.name || "Unnamed tab";
+                const isTabDisabled = workspace.disabled === true;
+                
+                const opacityStyle = isTabDisabled ? 'opacity: 0.55;' : '';
+                const fontStyle = isTabDisabled ? 'font-style: italic;' : '';
+                const statusIconClass = isTabDisabled ? 'fa fa-eye-slash' : 'fa fa-columns';
+                const statusIconColor = isTabDisabled ? '#888' : 'var(--red-ui-primary-color, #ad1c1c)';
+                const marginLeft = isIndented ? 'margin-left: 16px;' : '';
+
+                const tabItem = $(`<div class="tab-sortable-item" draggable="true" data-tab-id="${tabId}" data-is-disabled="${isTabDisabled}" style="padding:7px 8px; margin-bottom:4px; ${marginLeft} border-radius:3px; cursor:grab; font-size:13px; display:flex; align-items:center; user-select:none; border:1px solid var(--red-ui-form-input-border-color, #ddd); background:var(--red-ui-menu-bg, #f6f6f6); ${opacityStyle}">` +
+                    `<i class="fa fa-bars" style="margin-right:8px; color:#aaa; cursor:grab;"></i>` + 
+                    `<i class="${statusIconClass}" style="margin-right:8px; color:${statusIconColor}; width: 14px; text-align: center;"></i>` +
+                    `<span class="tab-label-text" style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; ${fontStyle}" title="Double-click to rename">${label}</span>` +
+                    `</div>`);
+
+                let clickTimer = null;
+
+                tabItem.on("click", function(e) {
+                    if ($(e.target).hasClass('tab-rename-input')) return;
+                    clearTimeout(clickTimer);
+                    clickTimer = setTimeout(() => {
+                        selectWorkspaceInNodeRed(tabId);
+                    }, 220);
+                });
+
+                tabItem.on("dblclick", function(e) {
+                    e.stopPropagation();
+                    clearTimeout(clickTimer);
+                    const labelSpan = $(this).find('.tab-label-text');
+                    if (labelSpan.find('input').length > 0) return;
+
+                    const currentName = labelSpan.text();
+                    const inputField = $(`<input type="text" class="tab-rename-input" value="${currentName}" style="width:100%; box-sizing:border-box; padding:2px 5px; border:1px solid var(--red-ui-primary-color, #ad1c1c); border-radius:3px; font-size:13px; height:22px; background:var(--red-ui-form-input-background, #fff); color:var(--red-ui-form-input-color, #333);">`);
+                    
+                    labelSpan.html(inputField);
+                    inputField.focus().select();
+
+                    function saveNewName() {
+                        const val = inputField.val().trim();
+                        if (val && val !== currentName) {
+                            renameTabInNodeRed(tabId, val);
+                            labelSpan.text(val);
+                        } else {
+                            labelSpan.text(currentName);
+                        }
+                    }
+
+                    inputField.on("keydown", function(keyEvent) {
+                        if (keyEvent.key === "Enter") saveNewName();
+                        else if (keyEvent.key === "Escape") labelSpan.text(currentName);
+                    });
+                    inputField.on("blur", saveNewName);
+                });
+
+                tabItem.on("dragstart", function(e) {
+                    if (draggedFolderId) {
+                        e.preventDefault();
+                        return;
+                    }
+                    e.stopPropagation();
+                    clearTimeout(clickTimer);
+                    if ($(e.target).find('input').length > 0 || $(e.target).hasClass('tab-rename-input')) {
+                        e.preventDefault(); return;
+                    }
+                    draggedElement = this;
+                    draggedTabId = tabId;
+                    draggedFolderId = null;
+                    if(e.originalEvent.dataTransfer) {
+                        e.originalEvent.dataTransfer.effectAllowed = "move";
+                        e.originalEvent.dataTransfer.setData("text/plain", tabId);
+                    }
+                    setTimeout(() => $(this).css("opacity", "0.3"), 0);
+                });
+
+                tabItem.on("dragend", function() {
+                    if (!draggedTabId) return;
+                    $(this).css("opacity", isTabDisabled ? "0.55" : "1.0");
+                    draggedElement = null;
+                    draggedTabId = null;
+                    
+                    const finalOrder = [];
+                    rootContainer.find('.tab-sortable-item').each(function() {
+                        finalOrder.push($(this).data('tab-id'));
+                    });
+                    tabStack = finalOrder;
+                    applyNewOrderToNodeRed(finalOrder);
+                });
+
+                tabItem.on("dragover", function(e) {
+                    e.preventDefault();
+                    if (!draggedTabId || draggedFolderId) return;
+                    e.stopPropagation();
+                    if (this === draggedElement) return;
+                    const bounding = this.getBoundingClientRect();
+                    const offset = e.originalEvent.clientY - bounding.top;
+                    if (offset > bounding.height / 2) $(this).after(draggedElement);
+                    else $(this).before(draggedElement);
+                });
+
+                tabItem.on("drop", function(e) {
+                    e.preventDefault();
+                    if (!draggedTabId || draggedFolderId) return;
+                    e.stopPropagation();
+                    if (draggedTabId === tabId) return;
+
+                    const state = loadFolderState();
+                    const targetFolder = $(this).closest('.folder-wrapper').data('folder-id') || null;
+                    
+                    if (targetFolder) {
+                        state.mapping[draggedTabId] = targetFolder;
+                    } else {
+                        delete state.mapping[draggedTabId];
+                    }
+                    saveFolderState(state);
+                    setTimeout(queueRender, 20);
+                });
+
+                return tabItem;
+            }
             function renderStack() {
                 rootContainer.empty();
                 if (!tabStack || tabStack.length === 0) {
-                    rootContainer.html('<div style="color:#999; font-style:italic; padding:10px; text-align:center;">Inga flikar hittades.</div>');
+                    rootContainer.html('<div style="color:#999; font-style:italic; padding:10px; text-align:center;">No tabs found.</div>');
                     return;
                 }
 
-                tabStack.forEach(tabId => {
-                    let workspace = RED.nodes.workspace(tabId) || (typeof RED.nodes.node === "function" && RED.nodes.node(tabId));
-                    if (!workspace) return;
+                const state = loadFolderState();
+                const validFolderIds = new Set(state.folders.map(f => f.id));
 
-                    const label = workspace.label || workspace.name || "Namnlös flik";
-                    const isTabDisabled = workspace.disabled === true;
+                state.folders.forEach(folder => {
+                    const folderWrapper = $(`<div class="folder-wrapper" data-folder-id="${folder.id}" style="margin-bottom:8px; border:1px solid var(--red-ui-form-input-border-color, #ccc); border-radius:4px; background:var(--red-ui-sidebar-background, #fafafa); padding:4px;"></div>`);
                     
-                    const opacityStyle = isTabDisabled ? 'opacity: 0.55;' : '';
-                    const fontStyle = isTabDisabled ? 'font-style: italic;' : '';
-                    const statusIconClass = isTabDisabled ? 'fa fa-eye-slash' : 'fa fa-columns';
-                    const statusIconColor = isTabDisabled ? '#888' : 'var(--red-ui-primary-color, #ad1c1c)';
+                    const chevronIcon = folder.collapsed ? 'fa-caret-right' : 'fa-caret-down';
+                    const folderIcon = folder.collapsed ? 'fa-folder' : 'fa-folder-open';
 
-                    const tabItem = $(`<div class="tab-sortable-item" draggable="true" data-tab-id="${tabId}" data-is-disabled="${isTabDisabled}" style="padding:8px; margin-bottom:5px; border-radius:3px; cursor:grab; font-size:13px; display:flex; align-items:center; user-select:none; border:1px solid var(--red-ui-form-input-border-color, #ddd); background:var(--red-ui-menu-bg, #f6f6f6); transition: transform 0.1s ease; ${opacityStyle}">` +
-                        `<i class="fa fa-bars" style="margin-right:8px; color:#aaa; cursor:grab;"></i>` + 
-                        `<i class="${statusIconClass}" style="margin-right:8px; color:${statusIconColor}; width: 14px; text-align: center;"></i>` +
-                        `<span class="tab-label-text" style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; ${fontStyle}" title="Dubbelklicka för att döpa om ${isTabDisabled ? '(Inaktiverad)' : ''}">${label}</span>` +
+                    const folderHeader = $(`<div class="folder-header" draggable="true" style="display:flex; align-items:center; padding:5px 6px; cursor:grab; font-weight:bold; font-size:13px; user-select:none; border-radius:3px;">` +
+                        `<i class="fa fa-bars" style="margin-right:6px; color:#bbb; font-size:11px;"></i>` +
+                        `<i class="fa ${chevronIcon} folder-toggle" style="width:14px; color:#666;"></i>` +
+                        `<i class="fa ${folderIcon}" style="margin-right:7px; color:#d9822b;"></i>` +
+                        `<span class="folder-name-text" style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="Double-click to rename folder">${folder.name}</span>` +
+                        `<i class="fa fa-trash folder-delete-btn" style="color:#999; padding:2px 4px; font-size:12px; cursor:pointer;" title="Delete folder (tabs are kept)"></i>` +
                         `</div>`);
 
-                    tabItem.on("click", function(e) {
-                        if ($(e.target).hasClass('tab-rename-input')) return;
-                        selectWorkspaceInNodeRed(tabId);
-                    });
+                    let folderClickTimer = null;
 
-                    tabItem.on("dblclick", function(e) {
+                    folderHeader.on("dragstart", function(e) {
                         e.stopPropagation();
-                        const labelSpan = $(this).find('.tab-label-text');
-                        if (labelSpan.find('input').length > 0) return;
-
-                        const currentName = labelSpan.text();
-                        const inputField = $(`<input type="text" class="tab-rename-input" value="${currentName}" style="width:100%; box-sizing:border-box; padding:2px 5px; border:1px solid var(--red-ui-primary-color, #ad1c1c); border-radius:3px; font-size:13px; height:22px; background:var(--red-ui-form-input-background, #fff); color:var(--red-ui-form-input-color, #333);">`);
-                        
-                        labelSpan.html(inputField);
-                        inputField.focus().select();
-
-                        function saveNewName() {
-                            const val = inputField.val().trim();
-                            if (val && val !== currentName) {
-                                renameTabInNodeRed(tabId, val);
-                                labelSpan.text(val);
-                            } else {
-                                labelSpan.text(currentName);
-                            }
-                        }
-
-                        inputField.on("keydown", function(keyEvent) {
-                            if (keyEvent.key === "Enter") { saveNewName(); } 
-                            else if (keyEvent.key === "Escape") { labelSpan.text(currentName); }
-                        });
-                        inputField.on("blur", function() { saveNewName(); });
-                    });
-                    tabItem.on("dragstart", function(e) {
-                        if ($(e.target).find('input').length > 0 || $(e.target).hasClass('tab-rename-input')) {
+                        clearTimeout(folderClickTimer);
+                        if ($(e.target).hasClass('folder-rename-input')) {
                             e.preventDefault(); return;
                         }
-                        draggedElement = this;
-                        if(e.originalEvent.dataTransfer) {
+                        draggedElement = folderWrapper[0];
+                        draggedFolderId = folder.id;
+                        draggedTabId = null;
+
+                        rootContainer.find('.folder-content, .ungrouped-wrapper').css('pointer-events', 'none');
+
+                        if (e.originalEvent.dataTransfer) {
                             e.originalEvent.dataTransfer.effectAllowed = "move";
-                            e.originalEvent.dataTransfer.setData("text/plain", tabId);
+                            e.originalEvent.dataTransfer.setData("text/plain", folder.id);
                         }
-                        setTimeout(() => $(this).css("opacity", "0.3"), 0);
+                        setTimeout(() => folderWrapper.css("opacity", "0.4"), 0);
                     });
 
-                    tabItem.on("dragend", function() {
-                        $(this).css("opacity", isTabDisabled ? "0.55" : "1.0");
+                    folderHeader.on("dragend", function() {
+                        rootContainer.find('.folder-content, .ungrouped-wrapper').css('pointer-events', '');
+                        if (!draggedFolderId) return;
+                        folderWrapper.css("opacity", "1.0");
                         draggedElement = null;
-                        const finalOrder = [];
-                        rootContainer.find('.tab-sortable-item').each(function() {
-                            finalOrder.push($(this).data('tab-id'));
+                        draggedFolderId = null;
+
+                        const currentState = loadFolderState();
+                        const newFolderOrder = [];
+                        rootContainer.find('.folder-wrapper').each(function() {
+                            const fId = $(this).data('folder-id');
+                            const fObj = currentState.folders.find(f => f.id === fId);
+                            if (fObj) newFolderOrder.push(fObj);
                         });
-                        tabStack = finalOrder;
-                        applyNewOrderToNodeRed(finalOrder);
+                        currentState.folders = newFolderOrder;
+                        saveFolderState(currentState);
+
+                        const finalTabOrder = [];
+                        rootContainer.find('.tab-sortable-item').each(function() {
+                            finalTabOrder.push($(this).data('tab-id'));
+                        });
+                        if (finalTabOrder.length === tabStack.length) {
+                            tabStack = finalTabOrder;
+                            applyNewOrderToNodeRed(finalTabOrder);
+                        }
+                        renderStack();
                     });
 
-                    tabItem.on("dragover", function(e) {
+                    folderWrapper.on("dragover", function(e) {
                         e.preventDefault();
-                        if (this === draggedElement) return;
-                        const bounding = this.getBoundingClientRect();
-                        const offset = e.originalEvent.clientY - bounding.top;
-                        if (offset > bounding.height / 2) { $(this).after(draggedElement); } 
-                        else { $(this).before(draggedElement); }
+                        if (draggedFolderId && this !== draggedElement) {
+                            const bounding = this.getBoundingClientRect();
+                            const offset = e.originalEvent.clientY - bounding.top;
+                            if (offset > bounding.height / 2) $(this).after(draggedElement);
+                            else $(this).before(draggedElement);
+                        }
                     });
 
-                    rootContainer.append(tabItem);
+                    folderHeader.on("click", function(e) {
+                        if ($(e.target).hasClass('folder-delete-btn') || $(e.target).hasClass('folder-rename-input')) return;
+                        clearTimeout(folderClickTimer);
+                        folderClickTimer = setTimeout(() => {
+                            folder.collapsed = !folder.collapsed;
+                            saveFolderState(state);
+                            renderStack();
+                        }, 220);
+                    });
+
+                    folderHeader.on("dblclick", function(e) {
+                        e.stopPropagation();
+                        clearTimeout(folderClickTimer);
+                        const nameSpan = $(this).find('.folder-name-text');
+                        if (nameSpan.find('input').length > 0) return;
+
+                        const currentName = folder.name;
+                        const input = $(`<input type="text" class="folder-rename-input" value="${currentName}" style="width:100%; box-sizing:border-box; padding:1px 4px; font-size:13px; height:20px;">`);
+                        nameSpan.html(input);
+                        input.focus().select();
+
+                        function finishRename() {
+                            const val = input.val().trim();
+                            if (val && val !== currentName) {
+                                folder.name = val;
+                                saveFolderState(state);
+                            }
+                            renderStack();
+                        }
+                        input.on("keydown", ev => { if (ev.key === "Enter") finishRename(); else if (ev.key === "Escape") renderStack(); });
+                        input.on("blur", finishRename);
+                    });
+
+                    folderHeader.find('.folder-delete-btn').on("click", function(e) {
+                        e.stopPropagation();
+                        clearTimeout(folderClickTimer);
+                        state.folders = state.folders.filter(f => f.id !== folder.id);
+                        Object.keys(state.mapping).forEach(tId => {
+                            if (state.mapping[tId] === folder.id) delete state.mapping[tId];
+                        });
+                        saveFolderState(state);
+                        renderStack();
+                    });
+
+                    folderHeader.on("dragover", function(e) {
+                        e.preventDefault();
+                        if (draggedTabId && !draggedFolderId) $(this).css("background", "rgba(173, 28, 28, 0.15)");
+                    });
+                    folderHeader.on("dragleave", function() {
+                        $(this).css("background", "");
+                    });
+                    folderHeader.on("drop", function(e) {
+                        e.preventDefault();
+                        if (!draggedTabId || draggedFolderId) return;
+                        e.stopPropagation();
+                        $(this).css("background", "");
+                        state.mapping[draggedTabId] = folder.id;
+                        folder.collapsed = false;
+                        saveFolderState(state);
+                        renderStack();
+                    });
+
+                    folderWrapper.append(folderHeader);
+
+                    if (!folder.collapsed) {
+                        const folderContent = $('<div class="folder-content" style="padding-top:4px;"></div>');
+                        const folderTabs = tabStack.filter(tId => state.mapping[tId] === folder.id);
+                        
+                        if (folderTabs.length === 0) {
+                            folderContent.append('<div style="font-size:11px; color:#999; font-style:italic; padding:4px 18px;">Drag tabs here...</div>');
+                        } else {
+                            folderTabs.forEach(tId => {
+                                const el = createTabElement(tId, true);
+                                if (el) folderContent.append(el);
+                            });
+                        }
+                        folderWrapper.append(folderContent);
+                    }
+
+                    rootContainer.append(folderWrapper);
                 });
+
+
+
+                const ungroupedWrapper = $('<div class="ungrouped-wrapper" style="min-height:40px; padding-top:4px;"></div>');
+                
+                ungroupedWrapper.on("dragover", function(e) {
+                    e.preventDefault();
+                });
+                ungroupedWrapper.on("drop", function(e) {
+                    e.preventDefault();
+                    if (draggedTabId && state.mapping[draggedTabId]) {
+                        delete state.mapping[draggedTabId];
+                        saveFolderState(state);
+                        renderStack();
+                    }
+                });
+
+                const ungroupedTabs = tabStack.filter(tId => !state.mapping[tId] || !validFolderIds.has(state.mapping[tId]));
+                ungroupedTabs.forEach(tId => {
+                    const el = createTabElement(tId, false);
+                    if (el) ungroupedWrapper.append(el);
+                });
+
+                rootContainer.append(ungroupedWrapper);
                 updateActiveTabHighlight();
             }
 
@@ -233,15 +510,28 @@
                 }, 50);
             }
 
-            // --- 🎯 REN OCH SKOTTSÄKER TVÅVÄGSSYNK FÖR FLIKFLYTTAR v5 ---
-            // Vi lyssnar på musknapp-släpp över flikraden/headern. Det triggas ALLTID, 
-            // oavsett riktning eller om det är samma flik flera gånger. 
-            // En timer på 150ms ser till att animationen är klar och datan sparad.
+            function syncAndRender() {
+                fetchServerFolderState(function() {
+                    queueRender();
+                });
+            }
+
+            toolbar.find("#btn-new-folder").on("click", function() {
+                const state = loadFolderState();
+                const newId = "folder_" + Date.now();
+                state.folders.push({
+                    id: newId,
+                    name: "New Folder " + (state.folders.length + 1),
+                    collapsed: false,
+                    order: state.folders.length
+                });
+                saveFolderState(state);
+                renderStack();
+            });
+
             $(document).on("mouseup.tabmanager", function(e) {
                 if ($(e.target).closest('.red-ui-tabs, .red-ui-header').length > 0) {
-                    setTimeout(() => {
-                        queueRender();
-                    }, 150);
+                    setTimeout(queueRender, 150);
                 }
             });
 
@@ -249,31 +539,38 @@
                 setTimeout(queueRender, 150);
             });
 
+            // Sync when clicking the sidebar tab button itself (even if sidebar:visible event didn't fire)
+            $(document).on("click", "#red-ui-tab-node-red-tab-manager, a[href='#red-ui-tab-node-red-tab-manager']", function() {
+                setTimeout(syncAndRender, 50);
+            });
+
             RED.events.on("workspace-order-changed", function(newOrder) {
                 tabStack = newOrder;
                 renderStack();
             });
-            RED.events.on("workspace:change", function(event) {
-                updateActiveTabHighlight();
+            RED.events.on("workspace:change", function() {
+                if (tabStack.length === 0) {
+                    syncAndRender();
+                } else {
+                    updateActiveTabHighlight();
+                }
             });
-            RED.events.on("sidebar:node-red-tab-manager:visible", queueRender);
-            RED.events.on("nodes:add", function(node) { if (node.type === "tab") queueRender(); });
-            RED.events.on("nodes:remove", function(node) { if (node.type === "tab") queueRender(); });
-            RED.events.on("nodes:change", function(node) { if (node.type === "tab") queueRender(); });
+            RED.events.on("sidebar:node-red-tab-manager:visible", syncAndRender);
+            RED.events.on("sidebar:change", function(tab) {
+                if (tab && tab.id === "node-red-tab-manager") {
+                    syncAndRender();
+                }
+            });
+            RED.events.on("nodes:add", n => { if (n.type === "tab") syncAndRender(); });
+            RED.events.on("nodes:remove", n => { if (n.type === "tab") queueRender(); });
+            RED.events.on("nodes:change", n => { if (n.type === "tab") queueRender(); });
 
-            toolbar.find("#btn-refresh-tabs").on("click", queueRender);
+            toolbar.find("#btn-refresh-tabs").on("click", syncAndRender);
 
             toolbar.find("#btn-popout-tabs").on("click", function() {
-                if (externalWindow && !externalWindow.closed) {
-                    externalWindow.focus();
-                    return;
-                }
-
+                if (externalWindow && !externalWindow.closed) { externalWindow.focus(); return; }
                 externalWindow = window.open("", "NodeREDTabManagerPopout", "width=350,height=600,menubar=no,toolbar=no,location=no,status=no");
-                if (!externalWindow) {
-                    alert("Webbläsaren blockerade popup-fönstret. Tillåt popups för Node-RED.");
-                    return;
-                }
+                if (!externalWindow) { alert("Please allow popups for Node-RED."); return; }
 
                 let stylesHtml = "";
                 $('link[rel="stylesheet"], style').each(function() { stylesHtml += this.outerHTML; });
@@ -287,9 +584,8 @@
                 const popoutRoot = $(externalWindow.document).find('#popout-root');
                 popoutRoot.append(listContainer);
                 rootContainer = popoutRoot;
-
                 listContainer.css("height", "100%");
-                content.append('<div id="popout-msg" style="color:#999; font-style:italic; padding:20px; text-align:center;">Öppen i ett separat fönster.</div>');
+                content.append('<div id="popout-msg" style="color:#999; font-style:italic; padding:20px; text-align:center;">Open in a separate window.</div>');
 
                 $(externalWindow).on("beforeunload", function() {
                     content.find('#popout-msg').remove();
@@ -298,22 +594,30 @@
                     externalWindow = null;
                     queueRender();
                 });
-
-                queueRender();
+                syncAndRender();
             });
 
             RED.sidebar.addTab({
                 id: "node-red-tab-manager",
-                label: " Flikar",
+                label: " Tabs",
                 name: "Tab Manager",
                 iconClass: "fa fa-sliders",
                 content: content,
                 enableOnEdit: true
             });
 
-            setTimeout(queueRender, 500);
+            // Poll briefly during startup until Node-RED finishes loading the workspace tabs into memory
+            let startupAttempts = 0;
+            const startupPoll = setInterval(() => {
+                startupAttempts++;
+                refreshTabListFromNodeRed();
+                if (tabStack.length > 0 || startupAttempts >= 20) {
+                    clearInterval(startupPoll);
+                    syncAndRender();
+                }
+            }, 300);
         }
     });
 })();
 </script>
-<!-- SLUT PÅ FILEN -->
+<!-- END OF FILE -->
