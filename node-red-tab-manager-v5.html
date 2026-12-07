@@ -188,6 +188,7 @@
                 }
                 refreshTabListFromNodeRed();
             }
+
             function createTabElement(tabId, isIndented) {
                 let workspace = RED.nodes.workspace(tabId) || (typeof RED.nodes.node === "function" && RED.nodes.node(tabId));
                 if (!workspace) return null;
@@ -199,11 +200,11 @@
                 const fontStyle = isTabDisabled ? 'font-style: italic;' : '';
                 const statusIconClass = isTabDisabled ? 'fa fa-eye-slash' : 'fa fa-columns';
                 const statusIconColor = isTabDisabled ? '#888' : 'var(--red-ui-primary-color, #ad1c1c)';
-                const marginLeft = isIndented ? 'margin-left: 16px;' : '';
+                const marginLeft = isIndented ? 'margin-left: 12px;' : '';
 
-                const tabItem = $(`<div class="tab-sortable-item" draggable="true" data-tab-id="${tabId}" data-is-disabled="${isTabDisabled}" style="padding:7px 8px; margin-bottom:4px; ${marginLeft} border-radius:3px; cursor:grab; font-size:13px; display:flex; align-items:center; user-select:none; border:1px solid var(--red-ui-form-input-border-color, #ddd); background:var(--red-ui-menu-bg, #f6f6f6); ${opacityStyle}">` +
-                    `<i class="fa fa-bars" style="margin-right:8px; color:#aaa; cursor:grab;"></i>` + 
-                    `<i class="${statusIconClass}" style="margin-right:8px; color:${statusIconColor}; width: 14px; text-align: center;"></i>` +
+                const tabItem = $(`<div class="tab-sortable-item" draggable="true" data-tab-id="${tabId}" data-is-disabled="${isTabDisabled}" style="padding:4px 6px; margin-bottom:2px; ${marginLeft} border-radius:3px; cursor:grab; font-size:11.5px; line-height:1.2; display:flex; align-items:center; user-select:none; border:1px solid var(--red-ui-form-input-border-color, #ddd); background:var(--red-ui-menu-bg, #f6f6f6); ${opacityStyle}">` +
+                    `<i class="fa fa-bars" style="margin-right:6px; color:#aaa; cursor:grab; font-size:10px;"></i>` + 
+                    `<i class="${statusIconClass}" style="margin-right:6px; color:${statusIconColor}; width:12px; text-align:center; font-size:11px;"></i>` +
                     `<span class="tab-label-text" style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; ${fontStyle}" title="Double-click to rename">${label}</span>` +
                     `</div>`);
 
@@ -224,7 +225,7 @@
                     if (labelSpan.find('input').length > 0) return;
 
                     const currentName = labelSpan.text();
-                    const inputField = $(`<input type="text" class="tab-rename-input" value="${currentName}" style="width:100%; box-sizing:border-box; padding:2px 5px; border:1px solid var(--red-ui-primary-color, #ad1c1c); border-radius:3px; font-size:13px; height:22px; background:var(--red-ui-form-input-background, #fff); color:var(--red-ui-form-input-color, #333);">`);
+                    const inputField = $(`<input type="text" class="tab-rename-input" value="${currentName}" style="width:100%; box-sizing:border-box; padding:1px 4px; border:1px solid var(--red-ui-primary-color, #ad1c1c); border-radius:3px; font-size:11.5px; height:18px; background:var(--red-ui-form-input-background, #fff); color:var(--red-ui-form-input-color, #333);">`);
                     
                     labelSpan.html(inputField);
                     inputField.focus().select();
@@ -311,10 +312,11 @@
 
                 return tabItem;
             }
+
             function renderStack() {
                 rootContainer.empty();
                 if (!tabStack || tabStack.length === 0) {
-                    rootContainer.html('<div style="color:#999; font-style:italic; padding:10px; text-align:center;">No tabs found.</div>');
+                    rootContainer.html('<div style="color:#999; font-style:italic; padding:10px; text-align:center; font-size:12px;">No tabs found.</div>');
                     return;
                 }
 
@@ -322,17 +324,17 @@
                 const validFolderIds = new Set(state.folders.map(f => f.id));
 
                 state.folders.forEach(folder => {
-                    const folderWrapper = $(`<div class="folder-wrapper" data-folder-id="${folder.id}" style="margin-bottom:8px; border:1px solid var(--red-ui-form-input-border-color, #ccc); border-radius:4px; background:var(--red-ui-sidebar-background, #fafafa); padding:4px;"></div>`);
+                    const folderWrapper = $(`<div class="folder-wrapper" data-folder-id="${folder.id}" style="margin-bottom:5px; border:1px solid var(--red-ui-form-input-border-color, #ccc); border-radius:4px; background:var(--red-ui-sidebar-background, #fafafa); padding:3px;"></div>`);
                     
                     const chevronIcon = folder.collapsed ? 'fa-caret-right' : 'fa-caret-down';
                     const folderIcon = folder.collapsed ? 'fa-folder' : 'fa-folder-open';
 
-                    const folderHeader = $(`<div class="folder-header" draggable="true" style="display:flex; align-items:center; padding:5px 6px; cursor:grab; font-weight:bold; font-size:13px; user-select:none; border-radius:3px;">` +
-                        `<i class="fa fa-bars" style="margin-right:6px; color:#bbb; font-size:11px;"></i>` +
-                        `<i class="fa ${chevronIcon} folder-toggle" style="width:14px; color:#666;"></i>` +
-                        `<i class="fa ${folderIcon}" style="margin-right:7px; color:#d9822b;"></i>` +
+                    const folderHeader = $(`<div class="folder-header" draggable="true" style="display:flex; align-items:center; padding:3px 5px; cursor:grab; font-weight:bold; font-size:12px; line-height:1.2; user-select:none; border-radius:3px;">` +
+                        `<i class="fa fa-bars" style="margin-right:5px; color:#bbb; font-size:10px;"></i>` +
+                        `<i class="fa ${chevronIcon} folder-toggle" style="width:12px; color:#666; font-size:11px;"></i>` +
+                        `<i class="fa ${folderIcon}" style="margin-right:6px; color:#d9822b; font-size:11px;"></i>` +
                         `<span class="folder-name-text" style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="Double-click to rename folder">${folder.name}</span>` +
-                        `<i class="fa fa-trash folder-delete-btn" style="color:#999; padding:2px 4px; font-size:12px; cursor:pointer;" title="Delete folder (tabs are kept)"></i>` +
+                        `<i class="fa fa-trash folder-delete-btn" style="color:#999; padding:1px 3px; font-size:11px; cursor:pointer;" title="Delete folder (tabs are kept)"></i>` +
                         `</div>`);
 
                     let folderClickTimer = null;
@@ -411,7 +413,7 @@
                         if (nameSpan.find('input').length > 0) return;
 
                         const currentName = folder.name;
-                        const input = $(`<input type="text" class="folder-rename-input" value="${currentName}" style="width:100%; box-sizing:border-box; padding:1px 4px; font-size:13px; height:20px;">`);
+                        const input = $(`<input type="text" class="folder-rename-input" value="${currentName}" style="width:100%; box-sizing:border-box; padding:1px 4px; font-size:12px; height:18px;">`);
                         nameSpan.html(input);
                         input.focus().select();
 
@@ -459,11 +461,11 @@
                     folderWrapper.append(folderHeader);
 
                     if (!folder.collapsed) {
-                        const folderContent = $('<div class="folder-content" style="padding-top:4px;"></div>');
+                        const folderContent = $('<div class="folder-content" style="padding-top:3px;"></div>');
                         const folderTabs = tabStack.filter(tId => state.mapping[tId] === folder.id);
                         
                         if (folderTabs.length === 0) {
-                            folderContent.append('<div style="font-size:11px; color:#999; font-style:italic; padding:4px 18px;">Drag tabs here...</div>');
+                            folderContent.append('<div style="font-size:10.5px; color:#999; font-style:italic; padding:2px 14px;">Drag & drop tabs on the folder name...</div>');
                         } else {
                             folderTabs.forEach(tId => {
                                 const el = createTabElement(tId, true);
@@ -475,8 +477,6 @@
 
                     rootContainer.append(folderWrapper);
                 });
-
-
 
                 const ungroupedWrapper = $('<div class="ungrouped-wrapper" style="min-height:40px; padding-top:4px;"></div>');
                 
